@@ -53,7 +53,18 @@
   "peerDependencies": {
     "@opentui/core": ">=0.1.99",
     "@opentui/solid": ">=0.1.99",
-    "solid-js": "1.9.12"
+    "solid-js": "^1.9.12"
+  },
+  "peerDependenciesMeta": {
+    "@opentui/core": {
+      "optional": true
+    },
+    "@opentui/solid": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.11",

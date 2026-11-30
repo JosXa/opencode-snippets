@@ -28,8 +28,13 @@
       "peerDependencies": {
         "@opentui/core": ">=0.1.99",
         "@opentui/solid": ">=0.1.99",
-        "solid-js": "1.9.12",
+        "solid-js": "^1.9.12",
       },
+      "optionalPeers": [
+        "@opentui/core",
+        "@opentui/solid",
+        "solid-js",
+      ],
     },
   },
   "packages": {
