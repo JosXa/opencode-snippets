@@ -550,5 +550,21 @@ Hello there!`,
 
       expect(deleted).toBe(join(projectSnippetsDir, "cleanup.md"));
     });
+
+    it("preserves sorted filename precedence for shared aliases when loading files in parallel", async () => {
+      await Bun.write(
+        join(globalSnippetDir, "a-first.md"),
+        "---\naliases: [shared]\n---\nFirst content",
+      );
+      await Bun.write(
+        join(globalSnippetDir, "z-last.md"),
+        "---\naliases: [shared]\n---\nLast content",
+      );
+
+      const snippets = await loadSnippets(undefined, globalSnippetDir);
+
+      expect(snippets.get("shared")?.name).toBe("z-last");
+      expect(snippets.get("shared")?.content).toBe("Last content");
+    });
   });
 });
