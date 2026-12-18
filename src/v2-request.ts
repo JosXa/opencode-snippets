@@ -176,6 +176,7 @@ export async function setupV2Snippets(
     const durableResult = await store.process(sessionID, key, {
       prepare: async () => {
         const { config, snippets, skills } = await runtimeFor(sessionID);
+        const session = await context.session.get({ sessionID });
         const injections: Processed["injections"] = [];
         const hidden: string[] = [];
         const parts: Array<{ text: string; literals: LiteralStore }> = [];
@@ -196,7 +197,7 @@ export async function setupV2Snippets(
                   return skill.content;
                 },
                 extractInject: config.experimental.injectBlocks,
-                autoexpand: true,
+                autoexpand: !session.parentID,
                 onInjectBlock: (block) =>
                   injections.push({
                     name: block.snippetName,

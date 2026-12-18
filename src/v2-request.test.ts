@@ -88,7 +88,10 @@ async function submissionFixture(options: Partial<V2SetupOptions> = {}) {
   ];
   const context = {
     session: {
-      get: async () => ({ location: { directory } }),
+      get: async ({ sessionID }: { sessionID: string }) => ({
+        location: { directory },
+        ...(sessionID.startsWith("child") ? { parentID: "parent" } : {}),
+      }),
       hook: async (name: string, callback: (input: never) => Promise<void>) => {
         hooks.set(name, callback);
         return registration;
@@ -427,6 +430,22 @@ describe("native OC2 submitted messages", () => {
       await host.invoke("context", fixed);
       expect(fixed.messages[0].content[1].text).toBe("fixed");
       expect(await Bun.file(join(host.directory, "schema-effect")).text()).toBe("x");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  test("autoexpand runs in top-level sessions only", async () => {
+    const host = await submissionFixture();
+    try {
+      const directory = join(host.directory, ".opencode", "snippet");
+      await Bun.write(join(directory, "interpret.md"), "---\nautoexpand: restate\n---\nRESTATED");
+      const top = { sessionID: "top", messageID: "first", prompt: { text: "restate #chosen" } };
+      const child = { sessionID: "child", messageID: "first", prompt: { text: "restate #chosen" } };
+      await host.invoke("prompt", top);
+      await host.invoke("prompt", child);
+      expect(top.prompt.text).toBe("restate CHOSEN_TEXT\n\nRESTATED");
+      expect(child.prompt.text).toBe("restate CHOSEN_TEXT");
     } finally {
       await host.dispose();
     }

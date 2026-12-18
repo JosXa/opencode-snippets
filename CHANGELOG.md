@@ -7,7 +7,11 @@
   appended to the message, which keeps the word. `autoexpand: word` or a list
   of words limits the trigger to those words. A message that already contains
   the snippet text, such as one restored by undo, is not expanded again.
-  Snippets with `fields` or shell commands never autoexpand.
+  Snippets with `fields` or shell commands never autoexpand, and subagent
+  sessions are never scanned. `#_word` mentions a trigger word without
+  expanding it.
+
+- Autocomplete no longer opens for escaped `#_name` references.
 
 - `/snippets` opens the snippet library. The library provides source editing,
   search, dependency navigation, file management, reload, and form testing.
