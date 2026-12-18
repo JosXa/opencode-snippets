@@ -23,8 +23,10 @@ import {
 } from "./src/tui-form-state.js";
 import { type LibraryState, SnippetLibrary } from "./src/tui-library.js";
 import {
+  buildEscapedCompletionOptions,
   buildTuiCompletionOptions,
   type CompletionTrigger,
+  findEscapedReferenceAtCursor,
   isAutocompleteNavDownKey,
   isAutocompleteNavUpKey,
   normalizeUnmatchedTrigger,
@@ -37,7 +39,10 @@ function promptTrigger(editor: EditBufferRenderable, snippets: SnippetRegistry) 
   // Native offsets count display columns, not UTF-16 units. Let OpenTUI decode
   // the prefix so wide glyphs, combining marks and newlines use its own rules.
   const prefix = editor.getTextRange(0, editor.cursorOffset);
-  return formAwareTrigger(editor.plainText, prefix.length, snippets);
+  return (
+    formAwareTrigger(editor.plainText, prefix.length, snippets) ??
+    findEscapedReferenceAtCursor(editor.plainText, prefix.length)
+  );
 }
 
 function isHostPrompt(
@@ -222,15 +227,17 @@ const plugin = Plugin.define({
             lastKey = "";
             return;
           }
-          const next = buildTuiCompletionOptions(
-            listSnippets(snippets),
-            skills.values(),
-            match.query,
-            match.token.startsWith("$") ? "skill" : "mixed",
-          );
+          const next = match.escaped
+            ? buildEscapedCompletionOptions(listSnippets(snippets), match.query)
+            : buildTuiCompletionOptions(
+                listSnippets(snippets),
+                skills.values(),
+                match.query,
+                match.token.startsWith("$") ? "skill" : "mixed",
+              );
           // Unknown dollars are ordinary text and must not offer snippet creation
           // or claim the host's Enter key when no skill can be completed.
-          if (match.token.startsWith("$") && next.length === 0) {
+          if ((match.token.startsWith("$") || match.escaped) && next.length === 0) {
             setTrigger(undefined);
             lastKey = "";
             return;
@@ -381,7 +388,12 @@ const plugin = Plugin.define({
             return;
           }
           const name = snippet?.aliases.find((alias) => alias === match.query) ?? choice.name;
-          const tag = choice.kind === "skill" ? formatSkillLoad(choice.name) : `#${name}`;
+          const tag =
+            choice.kind === "skill"
+              ? formatSkillLoad(choice.name)
+              : choice.kind === "reference"
+                ? `#_${name}`
+                : `#${name}`;
           if (choice.kind === "snippet" && openForm(focused, name, match, {}, " ")) return;
           // Replacing the whole buffer clears host extmarks and their payload IDs.
           // Only edit the reference; native edits relocate unrelated marks for us.
@@ -396,7 +408,7 @@ const plugin = Plugin.define({
           const focused = activePrompt();
           if (!focused) return;
           const match = promptTrigger(focused, snippets);
-          if (!match || match.token.startsWith("$")) return;
+          if (!match || match.token.startsWith("$") || match.escaped) return;
           const name = draft ?? normalizeUnmatchedTrigger(match.query);
           if (!name) return;
           const editor = resolveExternalEditor();

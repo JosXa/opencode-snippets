@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { filterSkills, filterSnippets } from "./tui-search.js";
 import {
+  buildEscapedCompletionOptions,
   buildTuiCompletionOptions,
+  findEscapedReferenceAtCursor,
   findHashtagTriggerAtCursor,
   findSkillTriggerAtCursor,
   findTrailingHashtagTrigger,
@@ -57,9 +59,38 @@ describe("findTrailingHashtagTrigger", () => {
     expect(findTrailingHashtagTrigger("#review later")).toBeUndefined();
   });
 
-  test("ignores escaped #_ references", () => {
-    expect(findTrailingHashtagTrigger("so #_")).toBeUndefined();
+  test("leaves escaped #_ references to the escaped trigger", () => {
     expect(findTrailingHashtagTrigger("so #_resta")).toBeUndefined();
+    expect(findEscapedReferenceAtCursor("so #_resta now", 10)).toEqual({
+      start: 3,
+      end: 10,
+      query: "resta",
+      token: "#_resta",
+      escaped: true,
+    });
+    expect(findEscapedReferenceAtCursor("so #resta", 9)).toBeUndefined();
+  });
+
+  test("offers escaped references by name or alias prefix only", () => {
+    const interpret = {
+      name: "interpret",
+      aliases: ["restate"],
+      content: "Restate my request",
+      filePath: "",
+      source: "global" as const,
+    };
+    const review = { ...interpret, name: "review", aliases: [], content: "Review it" };
+    expect(buildEscapedCompletionOptions([review, interpret], "RESTA")).toEqual([
+      {
+        title: "#_restate",
+        description: "mention only, not expanded · Restate my request",
+        value: { kind: "reference", name: "restate" },
+      },
+    ]);
+    expect(buildEscapedCompletionOptions([review, interpret], "rst")).toEqual([]);
+    expect(
+      buildEscapedCompletionOptions([review, interpret], "").map((option) => option.title),
+    ).toEqual(["#_interpret", "#_review"]);
   });
 
   test("preserves typo queries so submit can pass through normally", () => {

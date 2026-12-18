@@ -11,7 +11,8 @@
   sessions are never scanned. `#_word` mentions a trigger word without
   expanding it.
 
-- Autocomplete no longer opens for escaped `#_name` references.
+- Autocomplete after `#_` lists prefix matches as `#_name` references,
+  marked "mention only, not expanded", and accepting one never opens a form.
 
 - `/snippets` opens the snippet library. The library provides source editing,
   search, dependency navigation, file management, reload, and form testing.

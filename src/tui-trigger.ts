@@ -3,7 +3,7 @@ import { compactSearchText, slugifySnippetName } from "./snippet-name.js";
 import { filterSkills, filterSnippets, type SearchableSkill } from "./tui-search.js";
 import type { SnippetInfo } from "./types.js";
 
-export type TuiCompletion = { kind: "snippet" | "skill"; name: string };
+export type TuiCompletion = { kind: "snippet" | "skill" | "reference"; name: string };
 
 export interface TuiCompletionOption {
   title: string;
@@ -16,6 +16,7 @@ export interface CompletionTrigger {
   end: number;
   query: string;
   token: string;
+  escaped?: true;
 }
 
 /** OpenTUI's native cursorOffset is the canonical insertion offset. */
@@ -45,6 +46,25 @@ export function findHashtagTriggerAtCursor(
   cursor: number,
 ): CompletionTrigger | undefined {
   return findTrailingHashtagTrigger(input.slice(0, Math.max(0, Math.min(cursor, input.length))));
+}
+
+const ESCAPED_TRIGGER = /(^|\s)#_([^\s#]*)$/;
+
+export function findEscapedReferenceAtCursor(
+  input: string,
+  cursor: number,
+): CompletionTrigger | undefined {
+  const before = input.slice(0, resolveCompletionCursor(input, cursor));
+  const hit = before.match(ESCAPED_TRIGGER);
+  if (!hit) return;
+  const token = `#_${hit[2]}`;
+  return {
+    start: before.length - token.length,
+    end: before.length,
+    query: hit[2],
+    token,
+    escaped: true,
+  };
 }
 
 export function findSkillTriggerAtCursor(
@@ -90,9 +110,7 @@ export function buildTuiCompletionOptions(
   // Share the V1 matcher so both hosts rank by score, then project source, then name.
   const snippetOptions = filterSnippets(matches, normalized).map((snippet) => ({
     title: `#${snippet.name}`,
-    description: (snippet.description || snippet.content.replace(/\s+/g, " ").slice(0, 100))
-      .replace(/\s+/g, " ")
-      .trim(),
+    description: describeSnippet(snippet),
     value: { kind: "snippet" as const, name: snippet.name },
   }));
   const skillOptions = filterSkills([...skills], skillQuery ?? normalized).map((skill) => ({
@@ -101,6 +119,34 @@ export function buildTuiCompletionOptions(
     value: { kind: "skill" as const, name: skill.name },
   }));
   return [...snippetOptions, ...skillOptions];
+}
+
+function describeSnippet(snippet: SnippetInfo): string {
+  return (snippet.description || snippet.content.replace(/\s+/g, " ").slice(0, 100))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildEscapedCompletionOptions(
+  snippets: Iterable<SnippetInfo>,
+  query: string,
+): TuiCompletionOption[] {
+  const prefix = query.toLowerCase();
+  return [...snippets]
+    .flatMap((snippet) => {
+      const name = [snippet.name, ...snippet.aliases].find((word) =>
+        word.toLowerCase().startsWith(prefix),
+      );
+      if (!name) return [];
+      return [
+        {
+          title: `#_${name}`,
+          description: `mention only, not expanded · ${describeSnippet(snippet)}`,
+          value: { kind: "reference" as const, name },
+        },
+      ];
+    })
+    .sort((a, b) => a.value.name.localeCompare(b.value.name));
 }
 
 export function normalizeUnmatchedTrigger(query: string): string | undefined {
