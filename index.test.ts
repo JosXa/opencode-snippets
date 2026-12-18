@@ -19,6 +19,7 @@ function v2Context() {
     context: {
       skill: { transform: async () => registration },
       session: {
+        get: async () => ({}),
         hook: async (_name: string, callback: typeof contextHook) => {
           contextHook = callback;
           return registration;
