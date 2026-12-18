@@ -9,9 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { importCjs } from "./cjs-interop.js";
-
-const matter = await importCjs<typeof import("gray-matter")>("gray-matter");
+import matter from "gray-matter";
 
 import {
   CONFIG,
@@ -169,11 +167,12 @@ async function loadFromDirectory(
 ): Promise<void> {
   try {
     const files = (await readdir(dir)).sort();
+    const snippetFiles = files.filter((file) => file.endsWith(CONFIG.SNIPPET_EXTENSION));
+    const loaded = await Promise.all(
+      snippetFiles.map((file) => loadSnippetFile(dir, file, source)),
+    );
 
-    for (const file of files) {
-      if (!file.endsWith(CONFIG.SNIPPET_EXTENSION)) continue;
-
-      const snippet = await loadSnippetFile(dir, file, source);
+    for (const snippet of loaded) {
       if (snippet) {
         registerSnippet(registry, snippet);
       }

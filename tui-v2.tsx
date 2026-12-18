@@ -67,7 +67,7 @@ const plugin = Plugin.define({
         description: skill.description,
       }));
     let snippets: SnippetRegistry = new Map();
-    let skills = await loadSkills();
+    let skills: Awaited<ReturnType<typeof loadSkills>> = [];
     const [revision, setRevision] = createSignal(0);
     const drafts = new Set<string>();
     const forms = new Map<string, boolean>();
@@ -90,17 +90,16 @@ const plugin = Plugin.define({
       forms.clear();
       setRevision((value) => value + 1);
     };
-    const stopWatching = watchSnippets(directory, globalDirectory, refresh);
-    await refresh();
-
     const refreshSkills = async () => {
       skills = await loadSkills();
     };
+    const stopWatching = watchSnippets(directory, globalDirectory, refresh);
+    await Promise.all([refreshSkills(), refresh()]);
+
     const stopSkillUpdates = context.data.on("skill.updated", () => void refreshSkills());
 
     const reload = async () => {
-      await refresh();
-      await refreshSkills();
+      await Promise.all([refresh(), refreshSkills()]);
     };
 
     const library: LibraryState = { drafts: new Map() };
