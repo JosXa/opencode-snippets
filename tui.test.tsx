@@ -90,6 +90,63 @@ describe("V2 TUI plugin", () => {
       dispose?.();
     }
   });
+  test("escaped #_ completion inserts a literal reference without forms", async () => {
+    root = await mkdtemp(join(tmpdir(), "snippets-escaped-tui-"));
+    const globalDirectory = join(root, "snippets");
+    await mkdir(globalDirectory);
+    await writeFile(join(globalDirectory, "interpret.md"), "---\naliases: [restate]\n---\nRestate");
+    await writeFile(
+      join(globalDirectory, "options.md"),
+      "---\nfields:\n  count: {}\n---\nPick {{count}}",
+    );
+    const screen = await createTestRenderer({ width: 90, height: 24 });
+    destroyRenderer = () => screen.renderer.destroy();
+    const editor = new TextareaRenderable(screen.renderer, { id: "prompt", width: 90, height: 3 });
+    editor.traits = { capture: ["tab"], ...{ owner: "opencode", role: "prompt" } };
+    screen.renderer.root.add(editor);
+    let footer: (input: { mode: "normal"; showDetails: boolean }) => JSX.Element = () => null;
+    const forms: boolean[] = [];
+    const dispose = await plugin.setup({
+      location: { directory: root },
+      data: { on: () => () => {} },
+      theme,
+      options: { globalDirectory },
+      renderer: screen.renderer,
+      client: { skill: { list: async () => ({ data: [] }) } },
+      keymap: { mode: { current: () => "base" }, layer() {} },
+      ui: {
+        router: { register: () => () => {}, current: () => ({ type: "home" }) },
+        slot: ({ render }: { render: typeof footer }) => {
+          footer = render;
+          return () => {};
+        },
+        toast: { show() {} },
+        dialog: {
+          set() {
+            forms.push(true);
+          },
+          show() {},
+        },
+      },
+    } as never);
+    try {
+      await render(() => footer({ mode: "normal", showDetails: true }), screen.renderer);
+      editor.focus();
+      editor.insertText("so #_resta");
+      await Bun.sleep(200);
+      screen.mockInput.pressTab();
+      expect(editor.plainText).toBe("so #_restate ");
+      editor.setText("#_opt");
+      editor.gotoLineEnd();
+      await Bun.sleep(50);
+      screen.mockInput.pressTab();
+      expect(editor.plainText).toBe("#_options ");
+      expect(forms).toEqual([]);
+    } finally {
+      dispose?.();
+    }
+  });
+
   test("skill updates from the host refresh skill completion", async () => {
     root = await mkdtemp(join(tmpdir(), "snippets-skill-updates-"));
     const screen = await createTestRenderer({ width: 90, height: 24 });
