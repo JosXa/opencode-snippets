@@ -16,6 +16,7 @@ import {
   getProjectPaths,
   getSnippetDirectories,
   PATHS,
+  PATTERNS,
   resolveSnippetDir,
 } from "./constants.js";
 import { logger } from "./logger.js";
@@ -251,7 +252,9 @@ async function loadSnippetFile(
       }
     }
 
-    const autoexpand = autoexpandWords(frontmatter.autoexpand, [name, ...aliases]);
+    const templated =
+      Object.hasOwn(frontmatter, "fields") || content.search(PATTERNS.SHELL_COMMAND) !== -1;
+    const autoexpand = templated ? [] : autoexpandWords(frontmatter.autoexpand, [name, ...aliases]);
 
     return {
       name,

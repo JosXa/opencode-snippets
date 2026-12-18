@@ -5,7 +5,9 @@
 - `autoexpand: true` in snippet frontmatter fires the snippet when its name or
   an alias appears as a plain word in a typed message. The snippet text is
   appended to the message, which keeps the word. `autoexpand: word` or a list
-  of words limits the trigger to those words.
+  of words limits the trigger to those words. A message that already contains
+  the snippet text, such as one restored by undo, is not expanded again.
+  Snippets with `fields` or shell commands never autoexpand.
 
 - `/snippets` opens the snippet library. The library provides source editing,
   search, dependency navigation, file management, reload, and form testing.

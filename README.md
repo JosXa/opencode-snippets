@@ -208,7 +208,7 @@ autoexpand: true
 Restate your interpretation of my request first.
 ```
 
-With `autoexpand: true`, the snippet also fires when you write its name or an alias as a plain word, in any case and without `#`. The word stays in your message and the snippet text is appended to it, like an `<append>` block. Matches inside code, paths and longer words do not count, and a snippet that already expanded as a hashtag is not added a second time. Only messages you type are scanned, so skills and tool results need the `#`. Snippets with `fields` never autoexpand.
+With `autoexpand: true`, the snippet also fires when you write its name or an alias as a plain word, in any case and without `#`. The word stays in your message and the snippet text is appended to it, like an `<append>` block. Matches inside code, paths and longer words do not count, and a snippet that already expanded as a hashtag is not added a second time. Only messages you type are scanned, so skills and tool results need the `#`. If the message already contains the snippet text, for example after an undo puts the sent message back into the prompt, it is not added again. Templated snippets, which have `fields` or shell commands, never autoexpand, because their text differs each time and cannot be found in the message.
 
 When the name or an alias is an ordinary word, list the trigger words instead: `autoexpand: restate` or `autoexpand: [restate, rephrase]` fires only on those words, and the name and aliases keep working as hashtags.
 

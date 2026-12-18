@@ -304,7 +304,7 @@ function bareWordSnippets(text: string, registry: SnippetRegistry): string[] {
   const prose = text.replace(CODE, (code) => " ".repeat(code.length));
   const found = new Map<string, number>();
   for (const snippet of new Set(registry.values())) {
-    if (!snippet.autoexpand || Object.hasOwn(snippet, "fields")) continue;
+    if (!snippet.autoexpand) continue;
     const indexes = snippet.autoexpand
       .map((word) => prose.search(bareWordPattern(word)))
       .filter((index) => index !== -1);
@@ -343,10 +343,18 @@ export function expandHashtags(
   };
   const expanded = expandText(text, registry, expansionCounts, collector, context);
   if (options.autoexpand) {
+    const written = literals.restore(text);
     for (const name of bareWordSnippets(text, registry)) {
       if (expansionCounts.has(name.toLowerCase())) continue;
-      const content = expandText(`#${name}`, registry, expansionCounts, collector, context);
-      addBlock(collector, "append", name, content, context.onInjectBlock);
+      const counts = new Map(expansionCounts);
+      const nested = createCollector();
+      const content = expandText(`#${name}`, registry, counts, nested, context);
+      const blocks = [...nested.prepend, ...nested.append].map((block) => block.content);
+      const visible = [content, ...blocks].map((part) => literals.restore(part));
+      if (visible.every((part) => written.includes(part))) continue;
+      for (const [key, count] of counts) expansionCounts.set(key, count);
+      addNestedBlocks(collector, nested);
+      addBlock(collector, "append", name, content);
     }
   }
 
