@@ -23,7 +23,7 @@ export function resolveCompletionCursor(text: string, cursorOffset: number): num
   return Math.max(0, Math.min(cursorOffset, text.length));
 }
 
-const HASHTAG_TRIGGER = /(^|\s)#([^\s#]*)$/;
+const HASHTAG_TRIGGER = /(^|\s)#(?!_)([^\s#]*)$/;
 
 export function findTrailingHashtagTrigger(input: string): CompletionTrigger | undefined {
   const hit = input.match(HASHTAG_TRIGGER);

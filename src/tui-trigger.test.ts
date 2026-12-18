@@ -57,6 +57,11 @@ describe("findTrailingHashtagTrigger", () => {
     expect(findTrailingHashtagTrigger("#review later")).toBeUndefined();
   });
 
+  test("ignores escaped #_ references", () => {
+    expect(findTrailingHashtagTrigger("so #_")).toBeUndefined();
+    expect(findTrailingHashtagTrigger("so #_resta")).toBeUndefined();
+  });
+
   test("preserves typo queries so submit can pass through normally", () => {
     expect(findTrailingHashtagTrigger("#reivew")).toEqual({
       start: 0,
@@ -456,7 +461,7 @@ describe("preferredSnippetTag", () => {
 
   test("returns the compact matching alias when the query has separators", () => {
     expect(
-      preferredSnippetTag("please #_cats", {
+      preferredSnippetTag("please #ca-ts", {
         name: "cat",
         aliases: ["cats"],
       }),
