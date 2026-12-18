@@ -25,6 +25,8 @@ export interface SnippetInfo {
   content: string;
   aliases: string[];
   description?: string;
+  /** Also expand when the name or an alias appears as a bare word in a user message. */
+  autoexpand?: boolean;
   /** Raw YAML schema, validated by form discovery before effects. */
   fields?: unknown;
   /** Keep malformed frontmatter addressable so invocation reports the parse error. */
@@ -49,6 +51,8 @@ export interface SnippetFrontmatter {
   alias?: string | string[];
   /** Optional description of what this snippet does */
   description?: string;
+  /** Also expand when the name or an alias appears as a bare word in a user message */
+  autoexpand?: boolean;
 }
 
 /**

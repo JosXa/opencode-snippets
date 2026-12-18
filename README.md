@@ -198,6 +198,18 @@ Always pick parent 1 for merge commits.
 
 `#cherry-pick`, `#cp` and `#pick` now expand to the same text. One alias needs no list (`aliases: safe`), and JSON style works too (`aliases: ["cp", "pick"]`).
 
+### Autoexpand
+
+```markdown
+---
+aliases: restate
+autoexpand: true
+---
+Restate your interpretation of my request first.
+```
+
+With `autoexpand: true`, the snippet also fires when you write its name or an alias as a plain word, in any case and without `#`. The word stays in your message and the snippet text is appended to it, like an `<append>` block. Matches inside code, paths and longer words do not count, and a snippet that already expanded as a hashtag is not added a second time. Only messages you type are scanned, so skills and tool results need the `#`. Snippets with `fields` never autoexpand.
+
 ### Fields and forms
 
 Declare typed inputs in YAML frontmatter and use the answers as Handlebars variables:

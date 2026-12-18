@@ -196,6 +196,7 @@ export async function setupV2Snippets(
                   return skill.content;
                 },
                 extractInject: config.experimental.injectBlocks,
+                autoexpand: true,
                 onInjectBlock: (block) =>
                   injections.push({
                     name: block.snippetName,

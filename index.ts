@@ -141,6 +141,7 @@ export const SnippetsPlugin: LegacyPlugin = async (ctx) => {
 
     const expandOptions: ExpandOptions = {
       extractInject: config.experimental.injectBlocks,
+      autoexpand: true,
       onInjectBlock: (block) => {
         allInjected.push(block);
       },

@@ -256,6 +256,7 @@ async function loadSnippetFile(
       content,
       aliases,
       description: frontmatter.description,
+      ...(frontmatter.autoexpand === true ? { autoexpand: true } : {}),
       ...(Object.hasOwn(frontmatter, "fields") ? { fields: frontmatter.fields } : {}),
       filePath,
       source,

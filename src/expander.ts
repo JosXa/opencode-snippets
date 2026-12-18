@@ -2,7 +2,7 @@ import { type FieldValues, getSnippetForm, renderSnippet, validateFields } from 
 import { parseInvocation } from "./invocation.js";
 import { LiteralStore } from "./literals.js";
 import { logger } from "./logger.js";
-import { SNIPPET_TAG } from "./snippet-name.js";
+import { bareWordPattern, SNIPPET_TAG } from "./snippet-name.js";
 import type { ExpansionResult, ParsedSnippetContent, SnippetRegistry } from "./types.js";
 
 /**
@@ -32,6 +32,8 @@ export interface ExpandOptions {
   extractInject?: boolean;
   /** Optional callback invoked for each expanded inject block with its source snippet name. */
   onInjectBlock?: (block: InjectBlockInfo) => void;
+  /** Append `autoexpand` snippets whose name or alias appears as a bare word. Only for text the user typed. */
+  autoexpand?: boolean;
 }
 
 type ExpansionContext = ExpandOptions & { literals: LiteralStore; values?: FieldValues };
@@ -296,6 +298,20 @@ export function parseSnippetBlocks(
   };
 }
 
+const CODE = /```[\s\S]*?```|`[^`\n]*`/g;
+
+function bareWordSnippets(text: string, registry: SnippetRegistry): string[] {
+  const prose = text.replace(CODE, (code) => " ".repeat(code.length));
+  const found = new Map<string, number>();
+  for (const [key, snippet] of registry) {
+    if (!snippet.autoexpand || Object.hasOwn(snippet, "fields")) continue;
+    const index = prose.search(bareWordPattern(key));
+    if (index === -1) continue;
+    found.set(snippet.name, Math.min(index, found.get(snippet.name) ?? index));
+  }
+  return [...found].sort((a, b) => a[1] - b[1]).map(([name]) => name);
+}
+
 /**
  * Expands hashtags in text recursively with loop detection
  *
@@ -317,13 +333,21 @@ export function expandHashtags(
   const collector = createCollector();
   const literals = options.literals ?? new LiteralStore();
   const restore = (text: string) => (options.literals ? text : literals.restore(text));
-  const expanded = expandText(text, registry, expansionCounts, collector, {
+  const context: ExpansionContext = {
     ...options,
     literals,
     onInjectBlock: options.onInjectBlock
       ? (block) => options.onInjectBlock?.({ ...block, content: restore(block.content) })
       : undefined,
-  });
+  };
+  const expanded = expandText(text, registry, expansionCounts, collector, context);
+  if (options.autoexpand) {
+    for (const name of bareWordSnippets(text, registry)) {
+      if (expansionCounts.has(name.toLowerCase())) continue;
+      const content = expandText(`#${name}`, registry, expansionCounts, collector, context);
+      addBlock(collector, "append", name, content, context.onInjectBlock);
+    }
+  }
 
   return {
     text: restore(expanded),

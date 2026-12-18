@@ -1323,3 +1323,56 @@ describe("Inject coexistence with prepend/append", () => {
     expect(result).toBeNull();
   });
 });
+
+describe("autoexpand", () => {
+  function autoRegistry(): SnippetRegistry {
+    const restate = { ...snippet("Restate my request.", "interpret"), autoexpand: true };
+    restate.aliases = ["restate"];
+    const form = {
+      ...snippet("Pick {{count}}", "options"),
+      autoexpand: true,
+      fields: { count: { type: "number" } },
+    };
+    const framed = {
+      ...snippet("<prepend>Context first.</prepend>Be careful.", "careful"),
+      autoexpand: true,
+    };
+    return new Map<string, SnippetInfo>([
+      ["interpret", restate],
+      ["restate", restate],
+      ["options", form],
+      ["careful", framed],
+      ["plain", snippet("Plain text.", "plain")],
+    ]);
+  }
+  const expand = (text: string) =>
+    expandHashtags(text, autoRegistry(), new Map(), { autoexpand: true });
+
+  it("appends snippets named by bare words in order of appearance and keeps the text", () => {
+    const result = expand("Be careful and RESTATE it, plain please");
+    expect(result.text).toBe("Be careful and RESTATE it, plain please");
+    expect(result.prepend).toEqual(["Context first."]);
+    expect(result.append).toEqual(["Be careful.", "Restate my request."]);
+  });
+
+  it("expands a snippet once when it also appears as a hashtag", () => {
+    const result = expand("#restate and restate again");
+    expect(result.text).toBe("Restate my request. and restate again");
+    expect(result.append).toEqual([]);
+  });
+
+  it("ignores words in code, paths, prefixed names and longer words", () => {
+    const result = expand(
+      "`restate` ```\nrestate\n``` /tmp/restate restate/x $restate @restate restated pre-restate restate(x)",
+    );
+    expect(result.append).toEqual([]);
+  });
+
+  it("skips snippets with fields", () => {
+    expect(expand("show options").append).toEqual([]);
+  });
+
+  it("does nothing without the option", () => {
+    expect(expandHashtags("restate", autoRegistry()).append).toEqual([]);
+  });
+});
