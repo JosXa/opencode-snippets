@@ -36,7 +36,7 @@ autoexpand: true
 Content here
 ```
 
-`autoexpand: true` also fires the snippet when its name or an alias appears as a plain word in a typed message; its text is appended to the message. Use it only for distinctive names, because ordinary words would trigger it in normal prose. It does not apply to snippets with `fields`.
+`autoexpand: true` also fires the snippet when its name or an alias appears as a plain word in a typed message; its text is appended to the message. Use it only for distinctive names, because ordinary words would trigger it in normal prose; when the name is an ordinary word, set `autoexpand` to a word or list of words, and only those trigger it. It does not apply to snippets with `fields`.
 
 ## Authoring rules
 

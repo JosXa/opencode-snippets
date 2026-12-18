@@ -303,11 +303,12 @@ const CODE = /```[\s\S]*?```|`[^`\n]*`/g;
 function bareWordSnippets(text: string, registry: SnippetRegistry): string[] {
   const prose = text.replace(CODE, (code) => " ".repeat(code.length));
   const found = new Map<string, number>();
-  for (const [key, snippet] of registry) {
+  for (const snippet of new Set(registry.values())) {
     if (!snippet.autoexpand || Object.hasOwn(snippet, "fields")) continue;
-    const index = prose.search(bareWordPattern(key));
-    if (index === -1) continue;
-    found.set(snippet.name, Math.min(index, found.get(snippet.name) ?? index));
+    const indexes = snippet.autoexpand
+      .map((word) => prose.search(bareWordPattern(word)))
+      .filter((index) => index !== -1);
+    if (indexes.length) found.set(snippet.name, Math.min(...indexes));
   }
   return [...found].sort((a, b) => a[1] - b[1]).map(([name]) => name);
 }

@@ -1326,16 +1326,16 @@ describe("Inject coexistence with prepend/append", () => {
 
 describe("autoexpand", () => {
   function autoRegistry(): SnippetRegistry {
-    const restate = { ...snippet("Restate my request.", "interpret"), autoexpand: true };
+    const restate = { ...snippet("Restate my request.", "interpret"), autoexpand: ["restate"] };
     restate.aliases = ["restate"];
     const form = {
       ...snippet("Pick {{count}}", "options"),
-      autoexpand: true,
+      autoexpand: ["options"],
       fields: { count: { type: "number" } },
     };
     const framed = {
       ...snippet("<prepend>Context first.</prepend>Be careful.", "careful"),
-      autoexpand: true,
+      autoexpand: ["careful"],
     };
     return new Map<string, SnippetInfo>([
       ["interpret", restate],

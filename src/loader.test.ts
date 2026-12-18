@@ -359,6 +359,19 @@ aliases: meta
       expect(result.append).toEqual(["Restate my request first."]);
     });
 
+    it("limits autoexpand to the listed words", async () => {
+      await writeFile(
+        join(globalSnippetDir, "interpret.md"),
+        "---\nautoexpand: restate\n---\nRestate my request first.",
+      );
+
+      const snippets = await loadSnippets(undefined, globalSnippetDir);
+      const expand = (text: string) =>
+        expandHashtags(text, snippets, new Map(), { autoexpand: true }).append;
+      expect(expand("how do you interpret this")).toEqual([]);
+      expect(expand("restate it")).toEqual(["Restate my request first."]);
+    });
+
     it("should handle multiline content", async () => {
       await writeFile(
         join(globalSnippetDir, "multiline.md"),
