@@ -59,14 +59,12 @@ describe.skipIf(process.env.SNIPPETS_TEST_V2 !== "1")("OpenCode 2 runtime", () =
   );
 
   test(
-    "records CLI argument quoting independently of the snippets plugin",
+    "preserves a plain multiword CLI prompt with or without the snippets plugin",
     () =>
       withFixture(async (host) => {
         const prompt = "PLAIN WORDS";
         const installed = await host.run(prompt);
-        // OC2 run serializes a multiword argv entry as a quoted string. Keep this
-        // control explicit so CLI quoting is not mistaken for prompt-hook behavior.
-        expect(installed.user.text).toBe(JSON.stringify(prompt));
+        expect(installed.user.text).toBe(prompt);
         const path = join(host.root, "config", "opencode", "opencode.json");
         const config = await Bun.file(path).json();
         config.plugins = [];
