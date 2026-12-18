@@ -344,6 +344,34 @@ aliases: meta
       expect(snippets.get("meta")?.content).toBe("");
     });
 
+    it("expands an autoexpand snippet from a bare alias", async () => {
+      await writeFile(
+        join(globalSnippetDir, "interpret.md"),
+        "---\naliases: restate\nautoexpand: true\n---\nRestate my request first.",
+      );
+      await writeFile(join(globalSnippetDir, "plain.md"), "Plain text.");
+
+      const snippets = await loadSnippets(undefined, globalSnippetDir);
+      const result = expandHashtags("Restate, then plain work", snippets, new Map(), {
+        autoexpand: true,
+      });
+      expect(result.text).toBe("Restate, then plain work");
+      expect(result.append).toEqual(["Restate my request first."]);
+    });
+
+    it("limits autoexpand to the listed words", async () => {
+      await writeFile(
+        join(globalSnippetDir, "interpret.md"),
+        "---\nautoexpand: restate\n---\nRestate my request first.",
+      );
+
+      const snippets = await loadSnippets(undefined, globalSnippetDir);
+      const expand = (text: string) =>
+        expandHashtags(text, snippets, new Map(), { autoexpand: true }).append;
+      expect(expand("how do you interpret this")).toEqual([]);
+      expect(expand("restate it")).toEqual(["Restate my request first."]);
+    });
+
     it("should handle multiline content", async () => {
       await writeFile(
         join(globalSnippetDir, "multiline.md"),

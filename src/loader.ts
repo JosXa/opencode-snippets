@@ -251,11 +251,14 @@ async function loadSnippetFile(
       }
     }
 
+    const autoexpand = autoexpandWords(frontmatter.autoexpand, [name, ...aliases]);
+
     return {
       name,
       content,
       aliases,
       description: frontmatter.description,
+      ...(autoexpand.length ? { autoexpand } : {}),
       ...(Object.hasOwn(frontmatter, "fields") ? { fields: frontmatter.fields } : {}),
       filePath,
       source,
@@ -268,6 +271,13 @@ async function loadSnippetFile(
     });
     return null;
   }
+}
+
+function autoexpandWords(setting: SnippetFrontmatter["autoexpand"], names: string[]): string[] {
+  if (setting === true) return names;
+  if (typeof setting === "string") return [setting];
+  if (Array.isArray(setting)) return setting.filter((word) => typeof word === "string" && word);
+  return [];
 }
 
 /**
