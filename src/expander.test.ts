@@ -1328,11 +1328,6 @@ describe("autoexpand", () => {
   function autoRegistry(): SnippetRegistry {
     const restate = { ...snippet("Restate my request.", "interpret"), autoexpand: ["restate"] };
     restate.aliases = ["restate"];
-    const form = {
-      ...snippet("Pick {{count}}", "options"),
-      autoexpand: ["options"],
-      fields: { count: { type: "number" } },
-    };
     const framed = {
       ...snippet("<prepend>Context first.</prepend>Be careful.", "careful"),
       autoexpand: ["careful"],
@@ -1340,7 +1335,6 @@ describe("autoexpand", () => {
     return new Map<string, SnippetInfo>([
       ["interpret", restate],
       ["restate", restate],
-      ["options", form],
       ["careful", framed],
       ["plain", snippet("Plain text.", "plain")],
     ]);
@@ -1368,8 +1362,13 @@ describe("autoexpand", () => {
     expect(result.append).toEqual([]);
   });
 
-  it("skips snippets with fields", () => {
-    expect(expand("show options").append).toEqual([]);
+  it("skips a snippet whose text the message already contains", () => {
+    const resent = expand(
+      "Context first.\n\nBe careful and restate it\n\nBe careful.\n\nRestate my request.",
+    );
+    expect(resent.prepend).toEqual([]);
+    expect(resent.append).toEqual([]);
+    expect(expand("restate it\n\nRestate my request.\n\ncareful").append).toEqual(["Be careful."]);
   });
 
   it("does nothing without the option", () => {

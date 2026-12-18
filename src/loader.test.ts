@@ -372,6 +372,21 @@ aliases: meta
       expect(expand("restate it")).toEqual(["Restate my request first."]);
     });
 
+    it("never autoexpands templated snippets", async () => {
+      await writeFile(
+        join(globalSnippetDir, "today.md"),
+        "---\nautoexpand: true\n---\nToday is !`date`.",
+      );
+      await writeFile(
+        join(globalSnippetDir, "options.md"),
+        "---\nautoexpand: true\nfields:\n  count:\n    type: number\n---\nPick {{count}}",
+      );
+
+      const snippets = await loadSnippets(undefined, globalSnippetDir);
+      expect(snippets.get("today")?.autoexpand).toBeUndefined();
+      expect(snippets.get("options")?.autoexpand).toBeUndefined();
+    });
+
     it("should handle multiline content", async () => {
       await writeFile(
         join(globalSnippetDir, "multiline.md"),
