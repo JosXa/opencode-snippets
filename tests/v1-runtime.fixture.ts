@@ -4,6 +4,16 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+async function skipHostDependencyInstall(directory: string) {
+  const dependencies = { "@opencode-ai/plugin": "1.18.29" };
+  await mkdir(join(directory, "node_modules"), { recursive: true });
+  await Bun.write(join(directory, "package.json"), JSON.stringify({ dependencies }));
+  await Bun.write(
+    join(directory, "package-lock.json"),
+    JSON.stringify({ packages: { "": { dependencies } } }),
+  );
+}
+
 export async function fixture() {
   const cli = Bun.which(process.env.OPENCODE1_BIN ?? "opencode");
   assert.ok(cli, "Install OpenCode V1 or set OPENCODE1_BIN");
@@ -15,6 +25,7 @@ export async function fixture() {
   const snippets = join(directory, ".opencode", "snippet");
   const plugin = pathToFileURL(resolve(import.meta.dir, "..")).href;
   for (const path of [config, snippets, join(root, "home")]) await mkdir(path, { recursive: true });
+  for (const path of [config, join(directory, ".opencode")]) await skipHostDependencyInstall(path);
   const requests: { messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
   const server = Bun.serve({
     port: 0,
