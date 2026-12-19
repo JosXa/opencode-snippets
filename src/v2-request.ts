@@ -31,6 +31,7 @@ const PROCESSED = "opencode-snippets:processed";
 const SUBMITTED = "opencode-snippets:submitted";
 const RETRY = "opencode-snippets:retry";
 const GENERATED = "opencode-snippets:generated";
+const SKILL_CONTEXT_SOURCE = "opencode-snippets";
 
 type Processed = {
   text: string[];
@@ -99,8 +100,12 @@ export interface V2SetupOptions extends DurableStoreOptions {
   skillDirectory: string;
 }
 
+type SkillContext = Omit<Parameters<Plugin.Context["session"]["synthetic"]>[0], "sessionID">;
+
+export type HostEvent = { type: string; data: unknown; location?: { directory?: string } };
+
 export type V2Cleanup = (() => Promise<void>) & {
-  deleteSession: (sessionID: string, directory?: string) => Promise<void>;
+  handleEvent: (event: HostEvent) => Promise<void>;
 };
 
 export async function setupV2Snippets(
@@ -116,6 +121,7 @@ export async function setupV2Snippets(
   const sessionDirectories = new Map<string, string>();
   const processed = new Map<string, Map<string, Processed>>();
   const activeInjections = new Map<string, Array<{ name: string; content: string }>>();
+  const pendingSkillContext = new Map<string, SkillContext>();
   const stores = new Map<string, DurableStore>();
   const globalConfigFile = options.globalDirectory
     ? join(options.globalDirectory, "config.jsonc")
@@ -259,10 +265,12 @@ export async function setupV2Snippets(
     for (let index = messages.length - 1; index >= 0; index--) {
       if (messages[index].metadata?.[GENERATED]) messages.splice(index, 1);
     }
-    const history = [...messages];
+    const history = messages.filter((message) => !isSkillContext(message));
     for (let index = 0; index < messages.length; index++) {
       const message = messages[index];
-      if (message.role !== "user" || message.metadata?.[GENERATED]) continue;
+      if (message.role !== "user" || message.metadata?.[GENERATED] || isSkillContext(message)) {
+        continue;
+      }
       const submitted = asSubmitted(message.metadata?.[SUBMITTED]);
       if (submitted) {
         // OC2 has already persisted the expanded prompt. Its model message may
@@ -361,9 +369,19 @@ export async function setupV2Snippets(
         return;
       }
       submission.prompt.text = result.text[0];
+      const steered = submission.delivery === "steer";
+      if (steered && result.hidden.length) {
+        pendingSkillContext.set(submission.messageID, {
+          text: result.hidden.join("\n\n"),
+          description: `Skills: ${skillNames(result.hidden).join(", ")}`,
+          metadata: { source: SKILL_CONTEXT_SOURCE, skills: skillNames(result.hidden) },
+          delivery: "steer",
+          resume: false,
+        });
+      }
       const submitted: Submitted = {
         text: submission.prompt.text,
-        hidden: result.hidden,
+        hidden: steered ? [] : result.hidden,
         injections: result.injections,
       };
       submission.metadata = { ...submission.metadata, [SUBMITTED]: submitted };
@@ -391,17 +409,35 @@ export async function setupV2Snippets(
     }),
   ]);
 
+  const handleEvent = async (event: HostEvent) => {
+    const data = event.data as { sessionID: string; inboxID?: string };
+    if (event.type === "session.deleted") {
+      await forgetSession(data.sessionID, event.location?.directory).catch((error) => {
+        logger.warn("Failed to delete durable snippet session state", {
+          sessionID: data.sessionID,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+      return;
+    }
+    if (event.type !== "session.inbox.enqueued" || !data.inboxID) return;
+    const skillContext = pendingSkillContext.get(data.inboxID);
+    if (!skillContext) return;
+    pendingSkillContext.delete(data.inboxID);
+    await context.session
+      .synthetic({ sessionID: data.sessionID, ...skillContext })
+      .catch((error: unknown) => {
+        logger.warn("Failed to add loaded skills to the session", {
+          sessionID: data.sessionID,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+  };
+
   const eventsAbort = new AbortController();
   const eventLoop = async () => {
     for await (const event of context.event.subscribe({ signal: eventsAbort.signal })) {
-      if (event.type === "session.deleted") {
-        await forgetSession(event.data.sessionID, event.location?.directory).catch((error) => {
-          logger.warn("Failed to delete durable snippet session state", {
-            sessionID: event.data.sessionID,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        });
-      }
+      await handleEvent(event);
     }
   };
   void eventLoop().catch(() => {
@@ -414,12 +450,23 @@ export async function setupV2Snippets(
       sessionDirectories.clear();
       processed.clear();
       activeInjections.clear();
+      pendingSkillContext.clear();
       stores.clear();
       await Promise.all(registrations.map((registration) => registration.dispose()));
     },
-    { deleteSession: forgetSession },
+    { handleEvent },
   );
   return cleanup;
+}
+
+function isSkillContext(message: MutableMessage): boolean {
+  return message.metadata?.source === SKILL_CONTEXT_SOURCE;
+}
+
+function skillNames(payloads: string[]): string[] {
+  return payloads.flatMap((payload) =>
+    [...payload.matchAll(/<skill_content name="([^"]+)">/g)].map((match) => match[1]),
+  );
 }
 
 function asProcessed(value: unknown): Processed | undefined {
@@ -485,6 +532,7 @@ export function setupV2SnippetsEffect(
     session: {
       ...context.session,
       get: (input: never) => Effect.runPromise(context.session.get(input)),
+      synthetic: (input: never) => Effect.runPromise(context.session.synthetic(input)),
       hook: (name: string, callback: Callback) => {
         if (name === "context") contextCallback = callback;
         if (name === "prompt") promptCallback = callback;
@@ -540,20 +588,7 @@ export function setupV2SnippetsEffect(
     }
     yield* context.event.subscribe().pipe(
       // The exported Effect entry must consume the host's real lifecycle stream.
-      Stream.runForEach((event) =>
-        event.type === "session.deleted"
-          ? Effect.promise(() =>
-              cleanup
-                .deleteSession(event.data.sessionID, event.location?.directory)
-                .catch((error) => {
-                  logger.warn("Failed to delete durable snippet session state", {
-                    sessionID: event.data.sessionID,
-                    error: error instanceof Error ? error.message : String(error),
-                  });
-                }),
-            )
-          : Effect.void,
-      ),
+      Stream.runForEach((event) => Effect.promise(() => cleanup.handleEvent(event))),
       Effect.forkScoped,
     );
     yield* Effect.addFinalizer(() => Effect.promise(cleanup));

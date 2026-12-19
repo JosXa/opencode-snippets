@@ -77,6 +77,8 @@ async function submissionFixture(options: Partial<V2SetupOptions> = {}) {
   );
   const hooks = new Map<string, (input: never) => Promise<void>>();
   const registration = { dispose: async () => {} };
+  const syntheticInputs: Array<Record<string, unknown> & { sessionID: string; text: string }> = [];
+  const syntheticMessages = new Map<string, ReturnType<typeof nativeUser>>();
   const skills = [
     {
       id: "hidden",
@@ -95,6 +97,9 @@ async function submissionFixture(options: Partial<V2SetupOptions> = {}) {
       hook: async (name: string, callback: (input: never) => Promise<void>) => {
         hooks.set(name, callback);
         return registration;
+      },
+      synthetic: async (input: { sessionID: string; text: string }) => {
+        syntheticInputs.push(input);
       },
     },
     skill: {
@@ -125,9 +130,29 @@ async function submissionFixture(options: Partial<V2SetupOptions> = {}) {
   return {
     directory,
     skills,
+    syntheticInputs,
     invoke: async (name: string, input: unknown) => {
       const hook = hooks.get(name);
       if (hook) await hook(input as never);
+      if (name !== "prompt") return;
+      const { sessionID, messageID } = input as { sessionID: string; messageID: string };
+      const before = syntheticInputs.length;
+      await cleanup.handleEvent({
+        type: "session.inbox.enqueued",
+        data: { sessionID, inboxID: messageID },
+      });
+      const added = syntheticInputs[before];
+      if (!added) return;
+      syntheticMessages.set(messageID, {
+        id: `synthetic-${messageID}`,
+        role: "user",
+        metadata: added.metadata,
+        content: [{ type: "text", text: added.text }],
+      } as ReturnType<typeof nativeUser>);
+    },
+    turn: (submission: Parameters<typeof nativeUser>[0], skills: string[] = []) => {
+      const synthetic = syntheticMessages.get(submission.messageID);
+      return [nativeUser(submission, skills), ...(synthetic ? [structuredClone(synthetic)] : [])];
     },
     restart: async () => {
       await cleanup();
@@ -318,7 +343,7 @@ describe("native OC2 submitted messages", () => {
       );
       expect(await Bun.file(join(host.directory, "hostile")).exists()).toBe(false);
       expect(await Bun.file(join(host.directory, "effects")).text()).toBe("x");
-      const request = { sessionID: "literal", messages: [nativeUser(submission)] };
+      const request = { sessionID: "literal", messages: host.turn(submission) };
       await host.invoke("context", request);
       expect(request.messages[0].content[0].text).toBe(answer);
       expect(request.messages[2].content[0].text.match(/<skill_content /g)).toHaveLength(1);
@@ -485,7 +510,7 @@ describe("native OC2 submitted messages", () => {
       expect(submission.prompt.text).toBe(
         "↳ Loaded hidden\n\nBODY ↳ Loaded Other ↳ Loaded hidden\n\n↳ Loaded Other",
       );
-      const request = { sessionID: "ordered", messages: [nativeUser(submission)] };
+      const request = { sessionID: "ordered", messages: host.turn(submission) };
       await host.invoke("context", request);
       expect(
         [...request.messages[1].content[0].text.matchAll(/<skill_content name="([^"]+)">/g)].map(
@@ -558,7 +583,7 @@ describe("native OC2 submitted messages", () => {
       await host.invoke("prompt", next);
       const request = {
         sessionID: "native-registry",
-        messages: [nativeUser(submission), nativeUser(next)],
+        messages: [...host.turn(submission), ...host.turn(next)],
       };
       await host.invoke("context", request);
       expect(request.messages[1].content[0].text).toContain("HOST_ONLY");
@@ -596,9 +621,9 @@ describe("native OC2 submitted messages", () => {
         const request = {
           sessionID: "recency",
           messages: [
-            nativeUser(first),
+            ...host.turn(first),
             { id: "reply", role: "assistant", content: [{ type: "text", text: "REPLY" }] },
-            nativeUser(second),
+            ...host.turn(second),
           ],
         };
         await host.invoke("context", request);
@@ -650,7 +675,7 @@ describe("native OC2 submitted messages", () => {
       expect(submission.prompt.text).toBe(
         '<skill name="hidden" /> CHOSEN_TEXT ↳ Loaded hidden #_chosen #missing',
       );
-      const request = { sessionID: "boundaries", messages: [nativeUser(submission)] };
+      const request = { sessionID: "boundaries", messages: host.turn(submission) };
       await host.invoke("context", request);
       expect(request.messages[0].content[0].text).toBe(
         "CHOSEN_TEXT #skill(hidden) !`printf NEVER`",
@@ -710,6 +735,36 @@ describe("native OC2 submitted messages", () => {
     }
   });
 
+  test("adds skills of a steered prompt as a synthetic message below it", async () => {
+    const host = await submissionFixture();
+    try {
+      const submission = {
+        sessionID: "steered",
+        messageID: "steered-message",
+        prompt: { text: "#skill(hidden)" },
+        delivery: "steer",
+      };
+      await host.invoke("prompt", submission);
+      expect(host.syntheticInputs).toEqual([
+        expect.objectContaining({
+          sessionID: "steered",
+          description: "Skills: hidden",
+          metadata: { source: "opencode-snippets", skills: ["hidden"] },
+          delivery: "steer",
+          resume: false,
+        }),
+      ]);
+      const request = { sessionID: "steered", messages: host.turn(submission) };
+      await host.invoke("context", request);
+      expect(request.messages.map((message) => message.content[0].text)).toEqual([
+        "↳ Loaded hidden",
+        expect.stringContaining('<skill_content name="hidden">'),
+      ]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
   test.each([
     "#skill(hidden)",
     "#oct",
@@ -739,8 +794,9 @@ describe("native OC2 submitted messages", () => {
       for (const restart of [false, true]) {
         if (restart) await host.restart();
         await host.invoke("prompt", submission);
-        const message = nativeUser(submission);
-        const request = { sessionID: submission.sessionID, messages: [message] };
+        const messages = host.turn(submission);
+        const [message] = messages;
+        const request = { sessionID: submission.sessionID, messages };
         await host.invoke("context", request);
         await host.invoke("context", request);
         expect(request.messages[0]).toEqual(message);
@@ -829,8 +885,9 @@ describe("native OC2 submitted messages", () => {
           // or execute the shell again, either.
           await host.invoke("prompt", submission);
         }
-        const message = nativeUser(submission, ["NATIVE_SKILL"]);
-        const request = { sessionID: "restart", messages: [message] };
+        const messages = host.turn(submission, ["NATIVE_SKILL"]);
+        const [message] = messages;
+        const request = { sessionID: "restart", messages };
         await host.invoke("context", request);
         expect(message.content).toEqual(persisted.content);
         expect(
