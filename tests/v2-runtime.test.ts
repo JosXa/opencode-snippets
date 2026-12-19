@@ -154,7 +154,39 @@ describe.skipIf(process.env.SNIPPETS_TEST_V2 !== "1")("OpenCode 2 runtime", () =
         expect(text(messages[visible + 1])).toContain('<skill_content name="Host proof">');
         expect(text(messages[visible + 1])).toContain("HOST_BODY PROJECT_CHOSEN");
         expect(JSON.stringify(messages)).not.toContain("DISK_BODY_MUST_NOT_LOAD");
-        expect(result.user.metadata?.["opencode-snippets:submitted"].hidden).toHaveLength(1);
+        expect(result.user.metadata?.["opencode-snippets:submitted"].hidden).toHaveLength(0);
+      }),
+    120_000,
+  );
+
+  test(
+    "delivers loaded skills directly below a queued prompt",
+    () =>
+      withFixture(async (host) => {
+        const native = await host.start();
+        try {
+          const session = (
+            await native.request<{ data: { id: string } }>("/api/session", {
+              location: { directory: host.directory },
+            })
+          ).data.id;
+          await native.request(`/api/session/${session}/prompt`, { text: "FIRST #chosen" });
+          await native.request(`/api/session/${session}/prompt`, {
+            text: "QUEUED $local",
+            delivery: "queue",
+          });
+          await native.request(`/api/experimental/session/${session}/wait`, {});
+          const contents = host.requests.map((request) => request.messages.map(text));
+          const queued = contents.find((messages) => messages.includes("QUEUED ↳ Loaded local"));
+          const visible = queued?.indexOf("QUEUED ↳ Loaded local") ?? -1;
+          expect(visible).toBeGreaterThan(queued?.indexOf("FIRST PROJECT_CHOSEN") ?? -1);
+          expect(queued?.[visible + 1]).toStartWith('<skill_content name="local">');
+          expect(
+            contents.at(-1)?.filter((content) => content.startsWith("<skill_content")),
+          ).toHaveLength(1);
+        } finally {
+          await native.stop();
+        }
       }),
     120_000,
   );
