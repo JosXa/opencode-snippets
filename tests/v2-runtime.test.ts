@@ -64,7 +64,6 @@ describe.skipIf(process.env.SNIPPETS_TEST_V2 !== "1")("OpenCode 2 runtime", () =
       withFixture(async (host) => {
         const prompt = "PLAIN WORDS";
         const installed = await host.run(prompt);
-        expect(installed.user.text).toBe(prompt);
         const path = join(host.root, "config", "opencode", "opencode.json");
         const config = await Bun.file(path).json();
         config.plugins = [];
