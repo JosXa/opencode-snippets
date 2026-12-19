@@ -371,10 +371,11 @@ export async function setupV2Snippets(
       submission.prompt.text = result.text[0];
       const steered = submission.delivery === "steer";
       if (steered && result.hidden.length) {
+        const skills = skillNames(result.hidden);
         pendingSkillContext.set(submission.messageID, {
           text: result.hidden.join("\n\n"),
-          description: `Skills: ${skillNames(result.hidden).join(", ")}`,
-          metadata: { source: SKILL_CONTEXT_SOURCE, skills: skillNames(result.hidden) },
+          description: `${skills.length === 1 ? "Skill" : "Skills"}: ${skills.join(", ")}`,
+          metadata: { source: SKILL_CONTEXT_SOURCE, skills },
           delivery: "steer",
           resume: false,
         });

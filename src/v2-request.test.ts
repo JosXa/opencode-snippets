@@ -505,8 +505,10 @@ describe("native OC2 submitted messages", () => {
         sessionID: "ordered",
         messageID: "ordered-message",
         prompt: { text: '#outer #skill("Other") #leaf' },
+        delivery: "steer",
       };
       await host.invoke("prompt", submission);
+      expect(host.syntheticInputs[0].description).toBe("Skills: hidden, Other, hidden, Other");
       expect(submission.prompt.text).toBe(
         "↳ Loaded hidden\n\nBODY ↳ Loaded Other ↳ Loaded hidden\n\n↳ Loaded Other",
       );
@@ -748,7 +750,7 @@ describe("native OC2 submitted messages", () => {
       expect(host.syntheticInputs).toEqual([
         expect.objectContaining({
           sessionID: "steered",
-          description: "Skills: hidden",
+          description: "Skill: hidden",
           metadata: { source: "opencode-snippets", skills: ["hidden"] },
           delivery: "steer",
           resume: false,
