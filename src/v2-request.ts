@@ -266,6 +266,20 @@ export async function setupV2Snippets(
       if (messages[index].metadata?.[GENERATED]) messages.splice(index, 1);
     }
     const history = messages.filter((message) => !isSkillContext(message));
+    let storedTypes: Promise<Map<string, string>> | undefined;
+    const storedType = async (id: string) => {
+      storedTypes ??= context.session
+        .context({ sessionID: request.sessionID })
+        .then((stored) => new Map(stored.map((item) => [item.id as string, item.type as string])))
+        .catch((error) => {
+          logger.warn("Could not read stored message types; expanding unknown user messages", {
+            sessionID: request.sessionID,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return new Map<string, string>();
+        });
+      return (await storedTypes).get(id);
+    };
     for (let index = 0; index < messages.length; index++) {
       const message = messages[index];
       if (message.role !== "user" || message.metadata?.[GENERATED] || isSkillContext(message)) {
@@ -303,6 +317,11 @@ export async function setupV2Snippets(
       const originalText = message.content.flatMap((part) =>
         part.type === "text" && typeof part.text === "string" ? [part.text] : [],
       );
+      const type = message.id && (await storedType(message.id));
+      if (type && type !== "user") {
+        sessionProcessed.set(key, { text: originalText, hidden: [], injections: [] });
+        continue;
+      }
       const retry = asRetry(message.metadata?.[RETRY]);
       const prompt = retry ? originalText.indexOf(retry.text) : -1;
       const result =
@@ -389,20 +408,21 @@ export async function setupV2Snippets(
     }),
     context.session.hook("context", expandContext),
     context.tool.hook("execute.after", async (event) => {
-      if (event.tool !== "skill" || event.status !== "completed") return;
+      if (event.status !== "completed" || !["skill", "question"].includes(event.tool)) return;
       try {
         const { snippets, skills, config } = await runtimeFor(event.sessionID);
-        const result = structuredClone(event.result);
-        expandToolResult(
-          result,
+        const expand = toolTextExpander(
           snippets,
           skills,
           config.experimental.skillRendering,
           config.experimental.injectBlocks,
         );
+        const result = structuredClone(event.result);
+        if (event.tool === "skill") expandToolResult(result, expand);
+        if (event.tool === "question") expandQuestionAnswers(result, event.input, expand);
         event.result = result;
       } catch (error) {
-        logger.warn("Snippet processing failed; preserving original skill result", {
+        logger.warn(`Snippet processing failed; preserving original ${event.tool} result`, {
           sessionID: event.sessionID,
           error: error instanceof Error ? error.message : String(error),
         });
@@ -534,6 +554,7 @@ export function setupV2SnippetsEffect(
       ...context.session,
       get: (input: never) => Effect.runPromise(context.session.get(input)),
       synthetic: (input: never) => Effect.runPromise(context.session.synthetic(input)),
+      context: (input: never) => Effect.runPromise(context.session.context(input)),
       hook: (name: string, callback: Callback) => {
         if (name === "context") contextCallback = callback;
         if (name === "prompt") promptCallback = callback;
@@ -613,21 +634,15 @@ function generatedMessage(text: string, kind = "skill"): MutableMessage {
   };
 }
 
-function expandToolResult(
-  value: unknown,
+function toolTextExpander(
   snippets: SnippetRegistry,
   skills: SkillRegistry,
   renderSkills: boolean,
   extractInject: boolean,
-): void {
-  if (!value || typeof value !== "object") return;
-  for (const key of ["output", "text", "value"] as const) {
-    const record = value as Record<string, unknown>;
-    if (typeof record[key] !== "string") continue;
+): (text: string) => string {
+  return (input) => {
     const literals = new LiteralStore();
-    const source = renderSkills
-      ? renderDirectSkillTags(record[key] as string, snippets, skills)
-      : (record[key] as string);
+    const source = renderSkills ? renderDirectSkillTags(input, snippets, skills) : input;
     const text = assembleMessage(
       expandHashtags(source, snippets, new Map(), {
         extractInject,
@@ -639,14 +654,57 @@ function expandToolResult(
         },
       }),
     );
-    record[key] = literals.restore(text);
+    return literals.restore(text);
+  };
+}
+
+type QuestionInput = {
+  questions?: Array<{ question: string; options?: Array<{ label: string }> }>;
+};
+type QuestionResult = {
+  output?: { answers?: string[][] };
+  metadata?: { answers?: string[][] };
+  content?: Array<{ type: string; text?: string }>;
+};
+
+function expandQuestionAnswers(value: unknown, input: unknown, expand: (text: string) => string) {
+  const result = value as QuestionResult;
+  const questions = (input as QuestionInput).questions ?? [];
+  const answers = result.output?.answers;
+  if (!answers) return;
+  const expanded = answers.map((list, index) =>
+    list.map((answer) =>
+      questions[index]?.options?.some((option) => option.label === answer)
+        ? answer
+        : expand(answer),
+    ),
+  );
+  for (const part of result.content ?? []) {
+    if (part.type !== "text" || typeof part.text !== "string") continue;
+    part.text = questions.reduce((text, { question }, index) => {
+      if (!answers[index]?.length) return text;
+      return text.replace(
+        `"${question}"="${answers[index].join(", ")}"`,
+        () => `"${question}"="${expanded[index].join(", ")}"`,
+      );
+    }, part.text);
+  }
+  result.output = { ...result.output, answers: expanded };
+  if (result.metadata?.answers) result.metadata = { ...result.metadata, answers: expanded };
+}
+
+function expandToolResult(value: unknown, expand: (text: string) => string): void {
+  if (!value || typeof value !== "object") return;
+  for (const key of ["output", "text", "value"] as const) {
+    const record = value as Record<string, unknown>;
+    if (typeof record[key] !== "string") continue;
+    record[key] = expand(record[key] as string);
   }
   for (const child of Object.values(value)) {
     if (Array.isArray(child)) {
-      for (const item of child)
-        expandToolResult(item, snippets, skills, renderSkills, extractInject);
+      for (const item of child) expandToolResult(item, expand);
     } else if (child && typeof child === "object") {
-      expandToolResult(child, snippets, skills, renderSkills, extractInject);
+      expandToolResult(child, expand);
     }
   }
 }

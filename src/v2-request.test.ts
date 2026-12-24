@@ -79,6 +79,7 @@ async function submissionFixture(options: Partial<V2SetupOptions> = {}) {
   const registration = { dispose: async () => {} };
   const syntheticInputs: Array<Record<string, unknown> & { sessionID: string; text: string }> = [];
   const syntheticMessages = new Map<string, ReturnType<typeof nativeUser>>();
+  const storedTypes = new Map<string, string>();
   const skills = [
     {
       id: "hidden",
@@ -101,6 +102,10 @@ async function submissionFixture(options: Partial<V2SetupOptions> = {}) {
       synthetic: async (input: { sessionID: string; text: string }) => {
         syntheticInputs.push(input);
       },
+      context: async () => [
+        ...[...syntheticMessages.values()].map(({ id }) => ({ id, type: "synthetic" })),
+        ...[...storedTypes].map(([id, type]) => ({ id, type })),
+      ],
     },
     skill: {
       transform: async () => registration,
@@ -131,6 +136,7 @@ async function submissionFixture(options: Partial<V2SetupOptions> = {}) {
     directory,
     skills,
     syntheticInputs,
+    store: (id: string, type: string) => storedTypes.set(id, type),
     invoke: async (name: string, input: unknown) => {
       const hook = hooks.get(name);
       if (hook) await hook(input as never);
@@ -737,6 +743,93 @@ describe("native OC2 submitted messages", () => {
     }
   });
 
+  test("leaves text added by other plugins literal while older user messages still expand", async () => {
+    const host = await submissionFixture();
+    try {
+      const submission = {
+        sessionID: "foreign",
+        messageID: "foreign-prompt",
+        prompt: { text: "#chosen" },
+        delivery: "steer",
+      };
+      await host.invoke("prompt", submission);
+      host.store("glossary", "synthetic");
+      host.store("shell", "shell");
+      const added = (id: string, text: string) => ({
+        id,
+        role: "user",
+        metadata: { source: id },
+        content: [{ type: "text", text }],
+      });
+      const older = {
+        id: "older",
+        role: "user",
+        content: [{ type: "text", text: "OLDER #chosen" }],
+      };
+      for (const turn of [1, 2]) {
+        const request = {
+          sessionID: submission.sessionID,
+          messages: [
+            structuredClone(older),
+            ...host.turn(submission),
+            added("glossary", "GLOSSARY #chosen"),
+            added("shell", "SHELL #chosen"),
+          ],
+        };
+        await host.invoke("context", request);
+        expect(
+          request.messages.map((message) => message.content[0].text),
+          `turn ${turn}`,
+        ).toEqual(["OLDER CHOSEN_TEXT", "CHOSEN_TEXT", "GLOSSARY #chosen", "SHELL #chosen"]);
+      }
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  test("expands typed question answers and leaves offered options and questions literal", async () => {
+    const host = await submissionFixture();
+    try {
+      const answers = [["Offered #chosen", "Typed #chosen"], []];
+      const event = {
+        tool: "question",
+        status: "completed",
+        sessionID: "question",
+        input: {
+          questions: [
+            { question: "Which #chosen?", options: [{ label: "Offered #chosen" }] },
+            { question: "Skipped?" },
+          ],
+        },
+        result: {
+          output: { answers },
+          metadata: { answers },
+          content: [
+            {
+              type: "text",
+              text: 'User has answered your questions: "Which #chosen?"="Offered #chosen, Typed #chosen", "Skipped?"="Unanswered". You can now continue with the user\'s answers in mind.',
+            },
+          ],
+        },
+      };
+      await host.invoke("execute.after", event);
+      const expanded = [["Offered #chosen", "Typed CHOSEN_TEXT"], []];
+      expect(event.result).toEqual({
+        output: { answers: expanded },
+        metadata: { answers: expanded },
+        content: [
+          {
+            type: "text",
+            text: 'User has answered your questions: "Which #chosen?"="Offered #chosen, Typed CHOSEN_TEXT", "Skipped?"="Unanswered". You can now continue with the user\'s answers in mind.',
+          },
+        ],
+      });
+      expect(answers).toEqual([["Offered #chosen", "Typed #chosen"], []]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
   test("adds skills of a steered prompt as a synthetic message below it", async () => {
     const host = await submissionFixture();
     try {
@@ -1264,6 +1357,7 @@ describe("V2 request expansion", () => {
       skill: { transform: () => registration },
       session: {
         get: () => Effect.succeed({ location: { directory } }),
+        context: () => Effect.succeed([]),
         hook: (name: string, callback: (input: never) => Effect.Effect<void>) => {
           hooks.set(name, callback);
           return registration;
@@ -1442,6 +1536,7 @@ describe("V2 request expansion", () => {
       },
       session: {
         get: async () => ({ location: { directory } }),
+        context: async () => [],
         hook: async (_name: string, callback: typeof contextHook) => {
           contextHook = callback;
           return registration;
@@ -1503,6 +1598,7 @@ describe("V2 request expansion", () => {
       skill: { transform: async () => registration },
       session: {
         get: async () => ({ location: { directory } }),
+        context: async () => [],
         hook: async (_name: string, callback: typeof contextHook) => {
           contextHook = callback;
           return registration;
@@ -1644,6 +1740,7 @@ describe("V2 request expansion", () => {
         get: async ({ sessionID }: { sessionID: string }) => ({
           location: { directory: sessionID === "a" ? projectA : projectB },
         }),
+        context: async () => [],
         hook: async (_name: string, callback: typeof contextHook) => {
           contextHook = callback;
           return registration;
@@ -1703,6 +1800,7 @@ describe("V2 request expansion", () => {
       skill: { transform: async () => registration },
       session: {
         get: async () => ({ location: { directory } }),
+        context: async () => [],
         hook: async (_name: string, callback: typeof contextHook) => {
           contextHook = callback;
           return registration;
@@ -1803,6 +1901,7 @@ describe("V2 request expansion", () => {
         },
         session: {
           get: () => Effect.succeed({ location: { directory } }),
+          context: () => Effect.succeed([]),
           hook: (_name: string, callback: typeof contextHook) => {
             contextHook = callback;
             return Effect.succeed(registration);
@@ -1886,6 +1985,7 @@ describe("V2 request expansion", () => {
       skill: { transform: async () => registration },
       session: {
         get: async () => ({ location: { directory } }),
+        context: async () => [],
         hook: async (_name: string, callback: typeof contextHook) => {
           contextHook = callback;
           return registration;

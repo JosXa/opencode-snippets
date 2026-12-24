@@ -489,7 +489,7 @@ Boolean settings also accept `"enabled"` and `"disabled"`.
 
 ## <img src="https://raw.githubusercontent.com/JosXa/opencode-snippets/main/.github/readme/icon-life-buoy.svg" width="24" align="absmiddle" alt=""> Behavior notes
 
-- Snippets expand in chat messages, question answers, skills and slash commands. Assistant messages are never processed.
+- Snippets expand in chat messages, typed question answers, skills and slash commands. Assistant messages, answer options offered by the model and text that other plugins add to the chat are never processed.
 - Hashtags are case-insensitive (`#Hello` = `#hello`). Unknown hashtags stay unchanged.
 - Frontmatter is removed from expanded text.
 - Logs go to `$XDG_DATA_HOME/opencode/log/snippets/daily/`. Info, warnings and errors are always written, and `logging.debug` adds debug lines.
