@@ -370,6 +370,49 @@ describe.skipIf(process.env.SNIPPETS_TEST_V2 !== "1")("OpenCode 2 runtime", () =
   );
 
   test(
+    "leaves synthetic text from other plugins literal",
+    () =>
+      withFixture(async (host) => {
+        const native = await host.start();
+        try {
+          const session = (
+            await native.request<{ data: { id: string } }>("/api/session", {
+              location: { directory: host.directory },
+            })
+          ).data.id;
+          await native.request(`/api/session/${session}/synthetic`, {
+            text: "OTHER_PLUGIN #chosen",
+            metadata: { source: "other-plugin" },
+            resume: false,
+          });
+          await native.request(`/api/session/${session}/prompt`, { text: "REAL #chosen" });
+          await native.request(`/api/experimental/session/${session}/wait`, {});
+          const contents = (host.requests.at(-1)?.messages ?? []).map(text);
+          expect(contents).toContain("OTHER_PLUGIN #chosen");
+          expect(contents).toContain("REAL PROJECT_CHOSEN");
+        } finally {
+          await native.stop();
+        }
+      }),
+    120_000,
+  );
+
+  test(
+    "expands typed question answers before the model reads them",
+    () =>
+      withFixture(async (host) => {
+        const result = await host.submit("USE_QUESTION_TOOL");
+        const tools = (result.calls.at(-1)?.messages ?? []).filter(
+          (message) => message.role === "tool",
+        );
+        expect(tools.map(text)).toEqual([
+          'User has answered your questions: "Which #chosen?"="TYPED_ANSWER PROJECT_CHOSEN". You can now continue with the user\'s answers in mind.',
+        ]);
+      }),
+    120_000,
+  );
+
+  test(
     "expands native skill-tool output and preserves hidden context through continuation",
     () =>
       withFixture(async (host) => {

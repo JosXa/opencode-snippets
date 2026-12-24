@@ -18,6 +18,22 @@ type SavedMessage = {
 };
 type Export = { info: { id: string; outcome: string }; messages: SavedMessage[] };
 
+const toolCalls: Record<string, { name: string; input: unknown }> = {
+  USE_NATIVE_TOOL: { name: "skill", input: { id: "host:tool" } },
+  USE_QUESTION_TOOL: {
+    name: "question",
+    input: {
+      questions: [
+        {
+          header: "Choose",
+          question: "Which #chosen?",
+          options: [{ label: "Offered #chosen", description: "Written by the model" }],
+        },
+      ],
+    },
+  },
+};
+
 export function text(message: Message): string {
   if (typeof message.content === "string") return message.content;
   return message.content?.map((part) => part.text ?? "").join("\n") ?? "";
@@ -55,12 +71,14 @@ export async function fixture() {
       await Bun.write(join(root, "requests.json"), JSON.stringify(requests, null, 2));
       const chunk = (delta: object, finish: string | null = null) =>
         `data: ${JSON.stringify({ id: "runtime", object: "chat.completion.chunk", created: 1, model: "fixture", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
-      const tool =
-        body.tools?.some((item) => item.function.name === "skill") &&
-        body.messages.some(
-          (message) => message.role === "user" && text(message).includes("USE_NATIVE_TOOL"),
-        ) &&
-        !body.messages.some((message) => message.role === "tool");
+      const tool = Object.entries(toolCalls).find(
+        ([trigger, call]) =>
+          body.tools?.some((item) => item.function.name === call.name) &&
+          body.messages.some(
+            (message) => message.role === "user" && text(message).includes(trigger),
+          ) &&
+          !body.messages.some((message) => message.role === "tool"),
+      )?.[1];
       const response = tool
         ? chunk({
             role: "assistant",
@@ -69,7 +87,7 @@ export async function fixture() {
                 index: 0,
                 id: "call_fixture",
                 type: "function",
-                function: { name: "skill", arguments: JSON.stringify({ id: "host:tool" }) },
+                function: { name: tool.name, arguments: JSON.stringify(tool.input) },
               },
             ],
           }) + chunk({}, "tool_calls")
@@ -295,6 +313,13 @@ export default Plugin.define({id:"runtime-fixture",async setup(ctx){
     editor.add({id:"host:proof",name:"Host proof",description:"Native registry fixture",path:${JSON.stringify(join(root, "native", "SKILL.md"))},content:"HOST_BODY #chosen"});
     editor.add({id:"host:tool",name:"Host tool",description:"Tool fixture",path:${JSON.stringify(join(root, "native", "SKILL.md"))},content:"#tool-output"});
   });
+  void (async () => {
+    for await (const event of ctx.event.subscribe({ types: ["form.created"] })) {
+      const form = event.data.form;
+      const answer = Object.fromEntries(form.fields.map((field) => [field.key, "TYPED_ANSWER #chosen"]));
+      await ctx.session.form.reply({ sessionID: form.sessionID, formID: form.id, answer });
+    }
+  })();
 }});`,
     ),
     Bun.write(
