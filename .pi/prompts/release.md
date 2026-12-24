@@ -49,16 +49,16 @@ Execute these steps IN ORDER:
 - Push tag: `git push origin vX.Y.Z`
 - Inform user that CI will now run publish workflow
 
-**Step 4: Monitor Release Notes**
-- CI auto-generates release notes from conventional commits (categorized: features, fixes, docs, chores)
-- The "Release and Publish" workflow creates/updates the GitHub release automatically
+**Step 4: Monitor and Verify the npm Publish**
+- The "Publish" workflow publishes to npm and creates no GitHub release
+- Wait for it: `gh run list --limit 5`
+- npm can take a few minutes to serve a new version. Poll `curl -s https://registry.npmjs.org/opencode-snippets | jq -r '."dist-tags".latest'` until it prints the new version
+
+**Step 5: Create the GitHub Release**
+- Once npm serves the version: `gh release create vX.Y.Z --title vX.Y.Z --generate-notes --latest`
 - Release notes should omit installation instructions. For OpenCode, plugin usage is configured via the `plugin` array rather than a release-note install command
 - Do NOT write manual release notes unless user wants to add extra context
-- If editing is needed: `gh release edit vX.Y.Z --notes-file <file>` (not `create`, which 422s)
-
-**Step 5: Monitor and Verify**
-- Check publish workflow: `gh run list --limit 5`
-- Wait for publish workflow to complete
+- If editing is needed: `gh release edit vX.Y.Z --notes-file <file>`
 - Open release page: `start https://github.com/JosXa/opencode-snippets/releases/tag/vX.Y.Z`
 - Inform user release is complete
 
