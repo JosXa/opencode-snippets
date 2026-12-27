@@ -1578,7 +1578,7 @@ describe("V2 request expansion", () => {
       expect(request.messages[0].content[0].text).toBe("use native V2 expansion");
       expect(toolHook).toBeFunction();
       await cleanup();
-      expect(disposed).toBe(4);
+      expect(disposed).toBe(5);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

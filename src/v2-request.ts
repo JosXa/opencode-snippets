@@ -357,6 +357,13 @@ export async function setupV2Snippets(
       ...injections.map((item) => generatedMessage(item.content, "injection")),
     );
   };
+  // Keep-alive and prompt-suggestion requests append their own prompt to the session's history.
+  // They reuse the prompt cache only if that history expands like a turn; their prompt stays literal.
+  const expandHistory = async (request: { sessionID: string; messages: unknown[] }) => {
+    const prompt = request.messages.pop();
+    await expandContext(request);
+    request.messages.push(prompt);
+  };
   const registrations = await Promise.all([
     context.skill.transform((draft) => {
       for (const skill of bundledSkills.values()) {
@@ -406,6 +413,7 @@ export async function setupV2Snippets(
       };
       submission.metadata = { ...submission.metadata, [SUBMITTED]: submitted };
     }),
+    context.session.hook("generate", expandHistory),
     context.session.hook("context", expandContext),
     context.tool.hook("execute.after", async (event) => {
       if (event.status !== "completed" || !["skill", "question"].includes(event.tool)) return;
@@ -543,6 +551,7 @@ export function setupV2SnippetsEffect(
 ): Effect.Effect<void, never, Scope.Scope> {
   type Callback = (input: never) => Promise<void> | void;
   let contextCallback: Callback | undefined;
+  let generateCallback: Callback | undefined;
   let promptCallback: Callback | undefined;
   let toolCallback: Callback | undefined;
   let skillCallback: ((draft: never) => void) | undefined;
@@ -557,6 +566,7 @@ export function setupV2SnippetsEffect(
       context: (input: never) => Effect.runPromise(context.session.context(input)),
       hook: (name: string, callback: Callback) => {
         if (name === "context") contextCallback = callback;
+        if (name === "generate") generateCallback = callback;
         if (name === "prompt") promptCallback = callback;
         return Promise.resolve(registration);
       },
@@ -596,6 +606,11 @@ export function setupV2SnippetsEffect(
     if (promptCallback) {
       yield* context.session.hook("prompt", (input) =>
         Effect.promise(() => Promise.resolve(promptCallback?.(input as never))),
+      );
+    }
+    if (generateCallback) {
+      yield* context.session.hook("generate", (input) =>
+        Effect.promise(() => Promise.resolve(generateCallback?.(input as never))),
       );
     }
     if (contextCallback) {

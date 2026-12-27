@@ -94,6 +94,38 @@ describe.skipIf(process.env.SNIPPETS_TEST_V2 !== "1")("OpenCode 2 runtime", () =
   );
 
   test(
+    "sends one-shot requests with the same expanded history as a turn",
+    () =>
+      withFixture(async (host) => {
+        const native = await host.start();
+        try {
+          const session = (
+            await native.request<{ data: { id: string } }>("/api/session", {
+              location: { directory: host.directory },
+            })
+          ).data.id;
+          for (const prompt of ["FIRST $local", "SECOND #chosen"]) {
+            await native.request(`/api/session/${session}/prompt`, { text: prompt });
+            await native.request(`/api/experimental/session/${session}/wait`, {});
+          }
+          const turn = host.requests.findLast((request) =>
+            JSON.stringify(request).includes("SECOND PROJECT_CHOSEN"),
+          );
+          await native.request(`/api/session/${session}/generate`, { prompt: "ONE_SHOT #chosen" });
+          const generated = host.requests.findLast((request) =>
+            JSON.stringify(request).includes("ONE_SHOT"),
+          );
+          expect(JSON.stringify(turn?.messages)).toContain("LOCAL_BODY");
+          expect(generated?.messages.slice(0, turn?.messages.length)).toEqual(turn?.messages ?? []);
+          expect(text(generated?.messages.at(-1) as never)).toBe("ONE_SHOT #chosen");
+        } finally {
+          await native.stop();
+        }
+      }),
+    120_000,
+  );
+
+  test(
     "cancels queued input without activating its hidden skills or injections",
     () =>
       withFixture(async (host) => {
