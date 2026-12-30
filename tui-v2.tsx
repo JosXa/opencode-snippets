@@ -11,6 +11,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { type FieldValues, getSnippetForm } from "./src/fields.js";
 import { serializeInvocation } from "./src/invocation.js";
 import { listSnippets, loadSnippets } from "./src/loader.js";
+import { logger } from "./src/logger.js";
 import { formatSkillLoad } from "./src/skill-invocation.js";
 import { watchSnippets } from "./src/snippet-watcher.js";
 import { ensureSnippetDraft, openExternalEditor, resolveExternalEditor } from "./src/tui-editor.js";
@@ -96,12 +97,18 @@ const plugin = Plugin.define({
       setRevision((value) => value + 1);
     };
     const refreshSkills = async () => {
-      skills = await loadSkills();
+      try {
+        skills = await loadSkills();
+      } catch (error) {
+        logger.warn("Failed to load skills for completion", { error: String(error) });
+      }
     };
     const stopWatching = watchSnippets(directory, globalDirectory, refresh);
-    await Promise.all([refreshSkills(), refresh()]);
+    await refresh();
 
     const stopSkillUpdates = context.data.on("skill.updated", () => void refreshSkills());
+    const stopReconnects = context.data.on("server.connected", () => void refreshSkills());
+    void refreshSkills();
 
     const reload = async () => {
       await Promise.all([refresh(), refreshSkills()]);
@@ -656,6 +663,7 @@ const plugin = Plugin.define({
     return () => {
       stopWatching();
       stopSkillUpdates();
+      stopReconnects();
       dispose();
       commands();
       route();
