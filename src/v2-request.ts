@@ -32,6 +32,7 @@ const SUBMITTED = "opencode-snippets:submitted";
 const RETRY = "opencode-snippets:retry";
 const GENERATED = "opencode-snippets:generated";
 const SKILL_CONTEXT_SOURCE = "opencode-snippets";
+const HANDLED_EVENTS = ["session.deleted", "session.inbox.enqueued"] as const;
 
 type Processed = {
   text: string[];
@@ -457,7 +458,10 @@ export async function setupV2Snippets(
 
   const eventsAbort = new AbortController();
   const eventLoop = async () => {
-    for await (const event of context.event.subscribe({ signal: eventsAbort.signal })) {
+    for await (const event of context.event.subscribe({
+      types: HANDLED_EVENTS,
+      signal: eventsAbort.signal,
+    })) {
       await handleEvent(event);
     }
   };
@@ -608,7 +612,7 @@ export function setupV2SnippetsEffect(
         Effect.promise(() => Promise.resolve(toolCallback?.(input as never))),
       );
     }
-    yield* context.event.subscribe().pipe(
+    yield* context.event.subscribe({ types: HANDLED_EVENTS }).pipe(
       // The exported Effect entry must consume the host's real lifecycle stream.
       Stream.runForEach((event) => Effect.promise(() => cleanup.handleEvent(event))),
       Effect.forkScoped,
