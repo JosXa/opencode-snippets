@@ -194,8 +194,79 @@ describe("V2 TUI plugin", () => {
     } finally {
       dispose?.();
     }
-    expect(unsubscribed).toEqual(["skill.updated"]);
+    expect(unsubscribed).toEqual(["skill.updated", "server.connected"]);
   });
+  for (const [outage, skillList] of [
+    ["fails", () => Promise.reject(new Error("The socket connection was closed unexpectedly"))],
+    ["never answers", () => new Promise<never>(() => {})],
+  ] as const) {
+    test(`completion works while the skill request ${outage} and gains skills after a reconnect`, async () => {
+      root = await mkdtemp(join(tmpdir(), "snippets-server-outage-"));
+      await mkdir(join(root, "snippets"));
+      await writeFile(join(root, "snippets", "local-note.md"), "Local");
+      const screen = await createTestRenderer({ width: 90, height: 24 });
+      destroyRenderer = () => screen.renderer.destroy();
+      const editor = new TextareaRenderable(screen.renderer, {
+        id: "prompt",
+        width: 90,
+        height: 3,
+      });
+      editor.traits = { capture: ["tab"], ...{ owner: "opencode", role: "prompt" } };
+      screen.renderer.root.add(editor);
+      let footer: (input: { mode: "normal"; showDetails: boolean }) => JSX.Element = () => null;
+      const listeners = new Map<string, () => void>();
+      let list: () => Promise<{ data: { id: string; description: string }[] }> = skillList;
+      const setup = Promise.resolve(
+        plugin.setup({
+          location: { directory: root },
+          data: {
+            on: (type: string, handler: () => void) => {
+              listeners.set(type, handler);
+              return () => listeners.delete(type);
+            },
+          },
+          theme,
+          options: { globalDirectory: join(root, "snippets") },
+          renderer: screen.renderer,
+          client: { skill: { list: () => list() } },
+          keymap: { mode: { current: () => "base" }, layer() {} },
+          ui: {
+            router: { register: () => () => {}, current: () => ({ type: "home" }) },
+            slot: ({ render }: { render: typeof footer }) => {
+              footer = render;
+              return () => {};
+            },
+            toast: { show() {} },
+            dialog: { set() {}, show() {} },
+          },
+        } as never),
+      );
+      const dispose = await Promise.race([
+        setup,
+        Bun.sleep(1000).then(() => Promise.reject(new Error("setup waits for the skill request"))),
+      ]);
+      try {
+        await render(() => footer({ mode: "normal", showDetails: true }), screen.renderer);
+        editor.focus();
+        editor.insertText("#local");
+        await Bun.sleep(50);
+        screen.mockInput.pressTab();
+        expect(editor.plainText).toBe("#local-note ");
+
+        list = async () => ({ data: [{ id: "server-skill", description: "Back online" }] });
+        listeners.get("server.connected")?.();
+        await Bun.sleep(50);
+        editor.setText("");
+        editor.insertText("$server");
+        await Bun.sleep(50);
+        screen.mockInput.pressTab();
+        expect(editor.plainText).toBe("$server-skill ");
+      } finally {
+        dispose?.();
+      }
+      expect([...listeners.keys()]).toEqual([]);
+    });
+  }
   for (const phase of ["confirmation", "reload", "editor"] as const) {
     test(`a different prompt keeps focus during delayed ${phase}`, async () => {
       root = await mkdtemp(join(tmpdir(), "snippets-focus-"));
